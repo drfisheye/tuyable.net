@@ -62,13 +62,41 @@ public class BluetoothTuyableConnection : ITuyableConnection, IDisposable
             _btDevice = null;
         }
 
-        for (int i = 0; i < 3 && _btDevice == null; i++)
-        {
-            if (i > 0)
-            {
-                await Bluetooth.RequestLEScanAsync(new BluetoothLEScanOptions() { AcceptAllAdvertisements = true });
-            }
+        _btDevice = await BluetoothDevice.FromIdAsync("DC23504648CC");
 
+        if (_btDevice == null)
+        {
+            var deviceFound = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            EventHandler<BluetoothAdvertisingEvent> advertisementHandler = (sender, args) =>
+            {
+                Logger.LogInformation("found device: " + args.Device.Id);
+                if (args.Device.Id == "DC23504648CC")
+                {
+                    _btDevice = args.Device;
+                    deviceFound.TrySetResult();
+                }
+            };
+            Bluetooth.AdvertisementReceived += advertisementHandler;
+            BluetoothLEScan? scan = null;
+            try
+            {
+                scan = await Bluetooth.RequestLEScanAsync(new BluetoothLEScanOptions() { AcceptAllAdvertisements = true });
+                await deviceFound.Task.WaitAsync(TimeSpan.FromSeconds(10), cancelationToken);
+            }
+            catch (TimeoutException)
+            {
+                Logger.LogError("No device found after scanning");
+                return false;
+            }
+            finally
+            {
+                Bluetooth.AdvertisementReceived -= advertisementHandler;
+                scan?.Stop();
+            }
+        }
+
+        if (_btDevice == null)
+        {
             _btDevice = await BluetoothDevice.FromIdAsync("DC23504648CC");
         }
 
